@@ -34,7 +34,7 @@ export default function TimelinePage() {
   return <Shell wide>
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <p className="text-sm font-bold tracking-wider text-[#336a48]">APPLICATION TIMELINE · STEP 3 OF 3</p>
+        <p className="text-sm font-bold tracking-wider text-[#336a48]">APPLICATION TIMELINE</p>
         <h1 className="mt-2 text-4xl font-bold">Your OPT timeline</h1>
         <p className="mt-3 max-w-2xl text-gray-600">Plan with or without an offer, see what is confirmed, and identify which task to complete next.</p>
       </div>
@@ -49,14 +49,14 @@ export default function TimelinePage() {
       </div>
       <Link className="mt-3 inline-block text-sm text-[#336a48] underline" href="/home">Edit your profile →</Link>
     </Panel>
-    {edit && <Panel className="mt-6">
-      <h2 className="text-xl font-bold">Plan your next steps</h2>
-      <div className="mt-5"><OfferForm key={String(offerPreset)} presetHasOffer={offerPreset} onSaved={() => { setEdit(false); setOfferPreset(undefined); }} submitLabel="Calculate My Timeline →" showDsoDate onSavingChange={setSaving} /></div>
-    </Panel>}
     {plan && plan.processing.length > 0 && <Panel className="mt-6">
       <h2 className="text-xl font-bold">Processing time estimates</h2>
       <p className="mt-2 mb-4 text-sm text-gray-600">Choose an estimate within each range, or leave it blank to use the default.</p>
       <ProcessingTimesForm key={JSON.stringify(plan.processing.map(item => item.chosen))} items={plan.processing} disabled={saving} />
+    </Panel>}
+    {edit && <Panel className="mt-6">
+      <h2 className="text-xl font-bold">Plan your next steps</h2>
+      <div className="mt-5"><OfferForm key={String(offerPreset)} presetHasOffer={offerPreset} onSaved={() => { setEdit(false); setOfferPreset(undefined); }} submitLabel="Calculate My Timeline →" showDsoDate onSavingChange={setSaving} /></div>
     </Panel>}
     {ready && timeline.warnings.length > 0 && <div className="mt-6 space-y-3" aria-label="Timeline notices">
       {timeline.warnings.map((warning, i) => <div key={`${warning.code}-${i}`} role="status" className={`rounded-xl border p-4 ${riskStyles[warning.code]}`}>
