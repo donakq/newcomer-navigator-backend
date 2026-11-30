@@ -128,8 +128,8 @@ Environment variables are set per project, so set them in both:
 | Variable | Needed? | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Yes | Postgres connection string. Use Neon's **pooled** URL; `postgres://…` works as-is |
-| `LLM_API_KEY` | Later (real assistant) | API key for the LLM |
-| `FAST_MODEL` | Optional | Model id for the assistant (default `claude-haiku-5-5`) |
+| `GEMINI_API_KEY` | For the real assistant | Gemini API key from Google AI Studio, **paid tier** (free-tier content is used to improve Google products). Without it, chat falls back to templates |
+| `FAST_MODEL` | Optional | Gemini model for the assistant (default `gemini-3.8-flash`) |
 | `CORS_ORIGINS` | Optional | Comma-separated frontend origins allowed to call the API (default `*`, any origin) |
 
 After a deploy, `/api/health` should return `"tasks": 6`.
