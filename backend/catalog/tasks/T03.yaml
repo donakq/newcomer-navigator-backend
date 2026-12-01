@@ -1,0 +1,25 @@
+# C5 Task template (Data Spec 2.5 / PRD 5.2). Content: "OPT Timeline Policy Reviewed", section F (2026-11-16).
+id: T03
+policy_pack_id: uw-opt
+title: Confirm you received your OPT I-20
+order: 3
+prerequisites: [T02]
+due_type: EVENT_BASED
+timeline_node: N1b
+deadline_node: null
+complete_requires: [dso_rec_date]
+waiting_records: null
+steps:
+  - "Download your new OPT-recommended Form I-20 from UW ISS."
+  - "Check the OPT recommendation and requested employment dates on your new Form I-20."
+  - "Confirm the date your DSO entered the OPT recommendation in SEVIS."
+  - "Enter the confirmed DSO Recommendation Date in the app."
+  - "Contact UW ISS if any information is incorrect or the recommendation date cannot be confirmed."
+documents:
+  - name: New OPT-recommended Form I-20
+    where_to_get: UW ISS / MyISSS
+  - name: DSO Recommendation Date
+    where_to_get: Confirm with UW ISS; do not automatically use the Form I-20 Date Issued
+  - name: Requested OPT Dates
+    where_to_get: Employment authorization section of the OPT-recommended Form I-20
+source_ids: [uw-post-completion-opt, uw-opt-faq]

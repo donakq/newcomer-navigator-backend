@@ -1,0 +1,29 @@
+# C5 Task template (Data Spec 2.5 / PRD 5.2). Content: "OPT Timeline Policy Reviewed", section F (2026-11-16).
+id: T06
+policy_pack_id: uw-opt
+title: Track your USCIS case
+order: 6
+prerequisites: [T05]
+due_type: ESTIMATE
+timeline_node: N6
+deadline_node: null
+complete_requires: []
+waiting_records: null
+steps:
+  - "Check your application status using your USCIS receipt number."
+  - "Monitor your USCIS account and mail for notices or Requests for Evidence."
+  - "Respond to any Request for Evidence by the deadline stated in the notice."
+  - "Review your Employment Authorization Document when it arrives."
+  - "Confirm your authorized employment start date before beginning work."
+documents:
+  - name: Receipt Notice (Form I-797C)
+    where_to_get: USCIS
+  - name: Receipt Number
+    where_to_get: USCIS Receipt Notice
+  - name: Request for Evidence, if applicable
+    where_to_get: USCIS
+  - name: Approval Notice, if issued
+    where_to_get: USCIS
+  - name: Employment Authorization Document (EAD)
+    where_to_get: USCIS
+source_ids: [uscis-case-status, uscis-i765, uw-opt-faq, uscis-processing-times]
