@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 and sign in with any email. The mock backend sends no email; the code is always `000000`.
+Open http://localhost:3000 and sign in with any email. Start the backend with `AUTH_ALLOW_MOCK_CODE=true`; it sends no email and the code is `000000`. Without that flag the API refuses the code.
 
 ## Talking to the backend
 
@@ -38,13 +38,13 @@ npm run build
 
 ## Current status
 
-The pages are connected to the backend OPT API, which still runs on **mock data**:
-- Login is real in shape (email, then a code) but sends no email; the code is `000000`.
-- Each user's data lives in the backend's memory and is lost when the backend restarts.
-- Task content, processing times, sources and office contacts are placeholders until the policy reviewer fills them in (`backend/catalog/`).
-- The AI assistant is a stub: it refuses out-of-scope topics and answers in the user's language, but does not really answer OPT questions yet.
+The pages are connected to the backend OPT API:
+- Login is email plus a code. The backend sends no email. The code is `000000` only when the backend is started with `AUTH_ALLOW_MOCK_CODE=true`.
+- Each user's data lives in the backend (Postgres when `DATABASE_URL` is set, otherwise memory).
+- Task content, processing times, sources, and office contacts come from `backend/catalog/` (reviewed 2026-11-16).
+- The AI assistant answers from that catalog and the student's plan, and refuses out-of-scope topics.
 
-OPT timeline dates are not verified and must not be used as immigration guidance.
+OPT timeline dates still need confirmation from UW ISS or USCIS before you file.
 
 ## Deployment
 

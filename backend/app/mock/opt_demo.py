@@ -8,6 +8,7 @@ S = 2027-07-12), used by tests and as a sample.
 from datetime import date, datetime, timezone
 
 from app.config import DEFAULT_TIMEZONE
+from app.opt.clock import user_today
 from app.opt.processing import processing_times
 from app.opt.ranges import build_ranges
 from app.opt.content import OptContent, get_content
@@ -21,7 +22,7 @@ from app.opt.timeline import (
     WindowStatus,
     compute_timeline,
     filing_window,
-    window_status,
+    latest_filing_date,
 )
 from app.schemas.opt import (
     BannerKind,
@@ -130,9 +131,23 @@ def demo_params(profile: Profile) -> TimelineParams:
     )
 
 
-def graduation_banner(program_end: date, today: date) -> GraduationBanner:
-    window = window_status(program_end, today)
-    opens, closes = filing_window(program_end)
+def graduation_banner(program_end: date, today: date, dso_rec: date | None = None) -> GraduationBanner:
+    """Filing window for the checklist banner.
+
+    The last day matches the date engine: min(P+60, R+30) once the DSO SEVIS recommendation
+    date is known, and P+60 until then. An I-20 issue date is not R, so it does not narrow
+    this date.
+    """
+    opens, _p60 = filing_window(program_end)
+    closes = latest_filing_date(program_end, dso_rec)
+    if today < opens:
+        window = WindowStatus.NOT_OPEN
+    elif today > closes:
+        window = WindowStatus.CLOSED
+    elif today <= program_end:
+        window = WindowStatus.OPEN
+    else:
+        window = WindowStatus.AFTER_PROGRAM_END
     kind = BannerKind(window.value)
     if window == WindowStatus.NOT_OPEN and (program_end - today).days > TOO_EARLY_DAYS:
         kind = BannerKind.TOO_EARLY
@@ -201,7 +216,7 @@ def build_tasks(timeline: TimelineResult, statuses: dict[str, TaskStatus], today
 
 
 def build_plan(profile: Profile, statuses: dict[str, TaskStatus] | None = None, version: int = 1) -> Plan:
-    today = date.today()  # TODO: use the user's timezone once login stores it
+    today = user_today(profile.timezone)
     timeline = _timeline(profile, today)
     return Plan(
         plan_id="plan-demo",

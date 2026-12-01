@@ -15,6 +15,7 @@ import yaml
 from pydantic import BaseModel, Field
 
 from app.ai import client
+from app.opt.clock import user_today
 from app.opt.content import get_content
 from app.schemas.opt import AssistantRequest, Plan, Profile
 
@@ -66,7 +67,7 @@ def write(req: AssistantRequest, message: str, lang: str, profile: Profile, plan
     """`message` is already redacted. Raises client.LLMUnavailable when the model can't be used."""
     request = {
         "reply_language": "Chinese" if lang == "zh" else "English",
-        "today": date.today().isoformat(),
+        "today": user_today(profile.timezone).isoformat(),
         "current_page": req.current_page,
         "current_task_id": req.current_task_id,
         "student": profile.model_dump(mode="json", include={

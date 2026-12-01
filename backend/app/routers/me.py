@@ -4,14 +4,13 @@ Each request loads the user's state from the store, changes it, and saves it wit
 A request that fails before _commit() saves nothing.
 """
 
-from datetime import date
-
 from fastapi import APIRouter, Depends, Header, Response
 
 from app.deps import current_session
 from app.errors import ApiError
 from app.mock import opt_assistant, opt_demo
 from app.mock.opt_demo import build_plan, documents, graduation_banner, modules, policy_version, school, source
+from app.opt.clock import user_today
 from app.opt.content import TaskTemplate, get_content
 from app.opt.timeline import StartPreference
 from app.store import UserState, get_store
@@ -197,7 +196,9 @@ def checklist(state: UserState = Depends(current_state)) -> ChecklistResponse:
     upcoming = next((t for t in plan.tasks if t.status not in (TaskStatus.COMPLETED, TaskStatus.BLOCKED)), None)
     return ChecklistResponse(
         situation=profile,
-        graduation_banner=graduation_banner(profile.program_end_date, date.today()),
+        graduation_banner=graduation_banner(
+            profile.program_end_date, user_today(profile.timezone), profile.stage_dates.dso_rec_date
+        ),
         modules=modules(),
         opt_summary=OptSummary(
             started=profile.opt_selection is not None,

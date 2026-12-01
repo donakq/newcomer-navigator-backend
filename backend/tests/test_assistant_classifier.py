@@ -130,6 +130,35 @@ def test_llm_unavailable_falls_back_to_keyword_rules(client, fake_llm):
     assert data["scope"] == "OUT"
 
 
+def test_keyword_fallback_does_not_guess_a_next_step(client, fake_llm):
+    fake_llm.error = LLMUnavailable("down")
+    data = _ask(client, "When does my filing window close?")
+    assert data["intent"] is None
+    assert data["scope"] == "IN"
+    assert "not sure" in data["answer"]
+    assert "won't guess" in data["answer"]
+    assert "request your OPT I-20" not in data["answer"]
+    assert [s["id"] for s in data["sources"]] == ["uw-post-completion-opt"]
+    assert [a["kind"] for a in data["actions"]] == ["OPEN_CONTACT_PANEL"]
+
+
+def test_keyword_fallback_unknown_question_in_chinese(client, fake_llm):
+    fake_llm.error = LLMUnavailable("down")
+    data = _ask(client, "我的递交截止日期是哪天？")
+    assert data["language"] == "zh"
+    assert data["intent"] is None
+    assert "不会猜测" in data["answer"]
+    assert "request your OPT I-20" not in data["answer"]
+    assert [a["kind"] for a in data["actions"]] == ["OPEN_CONTACT_PANEL"]
+
+
+def test_keyword_fallback_still_refuses_unsupported_opt(client, fake_llm):
+    fake_llm.error = LLMUnavailable("down")
+    data = _ask(client, "Can I apply for the STEM extension?")
+    assert data["scope"] == "UNSUPPORTED_OPT"
+    assert "initial Post-Completion OPT only" in data["answer"]
+
+
 def test_confidence_outside_0_1_is_clamped(client, fake_llm):
     fake_llm.label = _label(confidence=7.0)
     assert _ask(client, "What should I do next?")["confidence"] == 1.0
