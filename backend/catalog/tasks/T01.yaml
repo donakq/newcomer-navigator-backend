@@ -11,7 +11,7 @@ complete_requires: []
 waiting_records: null
 steps:
   - "Confirm your Program End Date on your current Form I-20."
-  - "Confirm valid F-1 status, at least one full academic year (three quarters) of full-time study, full-time CPT under 12 months at the same degree level, and no previous post-completion OPT at the same degree level."
+  - "Confirm you are in valid F-1 status and have completed at least one full academic year (three quarters) of full-time study. 12 months or more of full-time CPT at the same degree level makes you ineligible for OPT; confirm you have not reached that limit, and that you have not already used post-completion OPT at this degree level."
   - "Review the Post-Completion OPT application process and filing requirements."
 documents:
   - name: Current Form I-20

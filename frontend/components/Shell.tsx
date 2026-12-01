@@ -30,7 +30,7 @@ export function Shell({ children, wide = false, showNav = true }: { children: Re
         </nav>}
       </header>
       <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs leading-relaxed text-amber-950" role="note">
-        DEMO MODE · Test sign-in (code 000000). Confirm your filing dates with UW ISS or USCIS.
+        Guidance only. Confirm your filing dates with UW ISS or USCIS before you file.
       </div>
       {waiting ? <p role="status" className="text-sm text-gray-500">Loading your plan…</p> : children}
     </div>

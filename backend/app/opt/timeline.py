@@ -115,6 +115,20 @@ def filing_window(p: date) -> tuple[date, date]:
     return p - _days(EARLIEST_FILING_DAYS_BEFORE_END), p + _days(LATEST_FILING_DAYS_AFTER_END)
 
 
+def latest_filing_date(p: date, r: date | None = None) -> date:
+    """Last day USCIS may receive the I-765.
+
+    P+60 from the program end date. When the DSO SEVIS recommendation date R is known,
+    the deadline is the earlier of P+60 and R+30. Without R the date stays P+60, which is
+    only a partial window: it can move earlier once R is entered, and it does not move
+    earlier just because an I-20 issue date is on file.
+    """
+    closes = p + _days(LATEST_FILING_DAYS_AFTER_END)
+    if r is None:
+        return closes
+    return min(closes, r + _days(FILING_DAYS_AFTER_RECOMMENDATION))
+
+
 def window_status(p: date, today: date) -> WindowStatus:
     opens, closes = filing_window(p)
     if today < opens:
@@ -160,7 +174,7 @@ def compute_timeline(inp: TimelineInput, params: TimelineParams) -> TimelineResu
 
     r_deadline = r + _days(FILING_DAYS_AFTER_RECOMMENDATION) if r else None
     n2_date = max(window_opens, r) if r else window_opens
-    n4_date = min(window_closes, r_deadline) if r_deadline else window_closes
+    n4_date = latest_filing_date(p, r)
     # PRD 8.4: no legal filing date exists, or R is after USCIS already received the filing.
     conflict = r is not None and (r_deadline < window_opens or (filed and r > inp.uscis_receipt))
     if conflict:

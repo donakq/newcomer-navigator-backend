@@ -262,7 +262,7 @@ class ProfilePatchResponse(BaseModel):
 class GraduationBanner(BaseModel):
     kind: BannerKind
     window_opens_on: date  # P - 90
-    window_closes_on: date  # P + 60
+    window_closes_on: date  # min(P + 60, R + 30) once R is known; otherwise P + 60
     days_left: int | None  # set for AFTER_PROGRAM_END
 
 

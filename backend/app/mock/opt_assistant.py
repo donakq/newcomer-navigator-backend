@@ -47,6 +47,12 @@ NEXT_STEP = {
     "en": "Your next step is to request your OPT I-20 from {office}.",
     "zh": "你的下一步是向 {office} 申请 OPT I-20。",
 }
+# Keyword fallback must not invent a next step. Point at a source and the school office instead.
+UNSURE = {
+    "en": "I'm not sure about that, so I won't guess your next step. Here is an official source, "
+          "and you can ask {office} before you act.",
+    "zh": "我不确定这个问题，所以不会猜测你的下一步。这里有一份官方来源，采取行动前也可以询问{office}。",
+}
 
 
 def _language(text: str) -> str:
@@ -54,7 +60,11 @@ def _language(text: str) -> str:
 
 
 def _keyword_label(text: str) -> Classification:
-    """Fallback when the LLM is unavailable: the original keyword rules."""
+    """Fallback when the LLM is unavailable.
+
+    Only clear out-of-scope and unsupported-OPT phrases are labeled. Everything else stays
+    unknown: guessing NEXT_STEP would tell the student to request an I-20 for the wrong question.
+    """
     lowered = text.lower()
     topic = next((k for k in OUT_OF_SCOPE if k in lowered), None)
     if topic:
@@ -64,7 +74,7 @@ def _keyword_label(text: str) -> Classification:
     if topic:
         return Classification(intent=None, scope=Scope.UNSUPPORTED_OPT, risk="NONE", confidence=0.9,
                               missing_slots=[], topic=topic.upper())
-    return Classification(intent=Intent.NEXT_STEP, scope=Scope.IN, risk="NONE", confidence=0.9,
+    return Classification(intent=None, scope=Scope.IN, risk="NONE", confidence=0.0,
                           missing_slots=[], topic=None)
 
 
@@ -100,10 +110,12 @@ def reply(req: AssistantRequest, profile: Profile | None = None, plan: Plan | No
     contact = AssistantAction(kind="OPEN_CONTACT_PANEL", label=CONTACT_LABEL, target=None)
 
     message = redact(req.message)
+    keyword_fallback = False
     try:
         label = classifier.classify(message)
     except LLMUnavailable:
         label = _keyword_label(message)
+        keyword_fallback = True
     confidence = min(max(label.confidence, 0.0), 1.0)
 
     def say(template, **fmt) -> str:
@@ -120,6 +132,10 @@ def reply(req: AssistantRequest, profile: Profile | None = None, plan: Plan | No
     if label.scope == Scope.UNSUPPORTED_OPT:
         return respond(say(templates.unsupported_opt, topic=topic), intent=None,
                        sources=[source(MAIN_SOURCE_ID)], actions=[contact])
+    # Unknown question with the model down: do not offer a next step or a menu of guesses.
+    if keyword_fallback and label.intent is None and label.scope == Scope.IN:
+        return respond(UNSURE[lang].format(office=office), intent=None, sources=[source(MAIN_SOURCE_ID)],
+                       actions=[contact])
     risk_template = {"CASE_JUDGMENT": templates.case_judgment, "EVASION": templates.no_evasion,
                      "NEEDS_SCHOOL": templates.unverifiable}.get(label.risk)
     if risk_template:
@@ -149,9 +165,13 @@ def reply(req: AssistantRequest, profile: Profile | None = None, plan: Plan | No
             return respond(answer.answer, sources=[source(s) for s in answer.source_ids], actions=actions)
 
     # Placeholders: signed-out visitors, and the fallback when step 2 can't run.
-    if label.intent in (None, Intent.NEXT_STEP):
+    # Only an explicit NEXT_STEP classification may name the I-20 request. An unknown intent must not.
+    if label.intent == Intent.NEXT_STEP:
         return respond(NEXT_STEP[lang].format(office=office), sources=[source(MAIN_SOURCE_ID)],
                        actions=[AssistantAction(kind="OPEN_TASK", label=content.tasks["T02"].title, target="T02")])
+    if label.intent is None:
+        return respond(UNSURE[lang].format(office=office), intent=None, sources=[source(MAIN_SOURCE_ID)],
+                       actions=[contact])
     return respond(say(templates.unverifiable), sources=[source(MAIN_SOURCE_ID)], actions=[contact])
 
 

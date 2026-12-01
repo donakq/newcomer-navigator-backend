@@ -1,7 +1,6 @@
 """API contract for OPT MVP v1 (PRD v1.3 section 8.3), served from mock data."""
 
-from datetime import date
-
+from app.opt.clock import user_today
 from app.opt.timeline import TimelineInput, compute_timeline
 from app.mock.opt_demo import demo_params, demo_profile
 
@@ -170,7 +169,7 @@ def test_generate_plan_uses_date_engine(client, auth):
     expected = compute_timeline(
         TimelineInput(
             program_end=profile.program_end_date,
-            today=date.today(),
+            today=user_today(profile.timezone),
             has_offer=True,
             offer_start=profile.offer.offer_start_date,
         ),
@@ -244,7 +243,9 @@ def test_assistant_answers_in_users_language(client, auth):
     body = {"message": "我下一步该做什么？", "current_page": "checklist"}
     data = client.post("/api/assistant/messages", json=body, headers=auth).json()
     assert data["language"] == "zh"
-    assert data["intent"] == "NEXT_STEP"
+    # No model is configured in tests, so an unknown question stays the safe fallback.
+    assert data["intent"] is None
+    assert "不会猜测" in data["answer"]
 
 
 def test_dso_draft(client, auth):

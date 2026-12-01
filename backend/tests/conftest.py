@@ -1,5 +1,8 @@
 import os
 
+# The fixed login code is off unless this flag is set. Tests opt in here; production must not.
+os.environ["AUTH_ALLOW_MOCK_CODE"] = "true"
+
 import pytest
 from fastapi.testclient import TestClient
 
