@@ -1,11 +1,11 @@
-"""AI Widget replies. Step 1 (done): redact, classify with the LLM, route in code.
-Step 2 (next): answers from reviewed sources replace the placeholder in-scope answers.
+"""AI Widget replies. Step 1: redact, classify with the LLM, route in code.
+Step 2: answers from the reviewed catalog and the student's plan (app.ai.answerer), checked in code.
 """
 
 import re
 import uuid
 
-from app.ai import classifier
+from app.ai import answerer, classifier
 from app.ai.classifier import Classification
 from app.ai.client import LLMUnavailable
 from app.ai.redact import redact
@@ -20,6 +20,7 @@ from app.schemas.opt import (
     DsoDraftResponse,
     FollowUp,
     Intent,
+    Plan,
     Profile,
     Scope,
 )
@@ -88,8 +89,9 @@ def _chips(req: AssistantRequest) -> list[str]:
     return chips.get(key) or chips["checklist_opt"]
 
 
-def reply(req: AssistantRequest, profile: Profile | None = None) -> AssistantResponse:
-    """Redact, label with the LLM (keyword rules if it is unavailable), then route in code."""
+def reply(req: AssistantRequest, profile: Profile | None = None, plan: Plan | None = None) -> AssistantResponse:
+    """Redact, label with the LLM (keyword rules if it is unavailable), route in code, then (step 2) answer
+    in-scope questions from signed-in students."""
     lang = _language(req.message)
     content = get_content()
     templates = content.templates
@@ -129,7 +131,24 @@ def reply(req: AssistantRequest, profile: Profile | None = None) -> AssistantRes
         question = SLOT_QUESTIONS[missing[0]][lang]
         return respond(question, follow_up=FollowUp(kind="ASK_SLOT", question=question, chips=[]))
 
-    # In scope. Step 2 (answers from reviewed sources) replaces these placeholder answers.
+    # In scope. Step 2: signed-in students get an answer from the reviewed catalog and their plan, checked in code.
+    if profile is not None:
+        try:
+            answer = answerer.write(req, message, lang, profile, plan)
+        except LLMUnavailable:
+            answer = None  # keep the placeholder answers below
+        if answer is not None:
+            if not answerer.is_valid(answer, profile, plan):
+                return respond(say(templates.unverifiable), actions=[contact])
+            actions = []
+            if answer.suggested_action == "OPEN_TASK" and answer.task_id in content.tasks:
+                actions.append(AssistantAction(kind="OPEN_TASK", label=content.tasks[answer.task_id].title,
+                                               target=answer.task_id))
+            if answer.needs_school_confirmation or answer.suggested_action == "OPEN_CONTACT_PANEL":
+                actions.append(contact)
+            return respond(answer.answer, sources=[source(s) for s in answer.source_ids], actions=actions)
+
+    # Placeholders: signed-out visitors, and the fallback when step 2 can't run.
     if label.intent in (None, Intent.NEXT_STEP):
         return respond(NEXT_STEP[lang].format(office=office), sources=[source(MAIN_SOURCE_ID)],
                        actions=[AssistantAction(kind="OPEN_TASK", label=content.tasks["T02"].title, target="T02")])
