@@ -160,7 +160,14 @@ export type ApiAssistantReply = {
   language: string;
   answer: string;
   sources: ApiSource[];
+  actions?: { kind: string; label: string; target: string | null }[];
 };
+
+/** PRD 8.6. The server keeps categories only and drops dates, email and message text. */
+export function track(name: string, props: Record<string, string | number | boolean> = {}): void {
+  if (!getToken()) return;
+  api("POST", "/api/me/events", { name, props }).catch(() => {});
+}
 
 export type ApiDraft = { recipient: string | null; subject: string; body: string; placeholders: string[] };
 

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Panel, Shell, inputClass } from "@/components/Shell";
-import { api, ApiError, type ApiPlan, type ApiTaskDetail } from "@/lib/api";
+import { api, ApiError, track, type ApiPlan, type ApiTaskDetail } from "@/lib/api";
 import { actions, formatDate, taskState, useDemoProfile, type TaskStatus } from "@/lib/demo";
 const TABS=["Steps","Documents","Official Sources","Timeline & Dependencies"] as const;
 // Which date each task records when its status changes (task templates: waiting_records / complete_requires).
@@ -17,6 +17,7 @@ function TaskDetailsContent() {
   const {profile,plan}=useDemoProfile(); const [tab,setTab]=useState<(typeof TABS)[number]>("Steps"); const [date,setDate]=useState<string>(); const [issueDate,setIssueDate]=useState<string>();
   const [detail,setDetail]=useState<ApiTaskDetail|null>(null); const [notFound,setNotFound]=useState(false); const [message,setMessage]=useState("");
   useEffect(()=>{ api<ApiTaskDetail>("GET",`/api/me/tasks/${id}`).then(setDetail).catch(e=>{ if(e instanceof ApiError&&e.status===404) setNotFound(true); else setMessage(e.message); }); },[id, plan?.version]);
+  useEffect(()=>{ if(/^T\d+$/.test(id)) track("task_opened", { task_id: id }); },[id]);
   if(notFound)return <Shell><p>Task not found.</p><Link href="/checklist">Back to checklist</Link></Shell>;
   if(!detail)return <Shell><p className="text-sm text-gray-500">{message||"Loading task…"}</p></Shell>;
   const task=detail.task; const state=taskState(profile,id)||task.status; const dateField=DATE_FIELD[id];
@@ -50,7 +51,7 @@ function TaskDetailsContent() {
       <div className="mt-5 flex flex-wrap gap-3"><button onClick={()=>update("IN_PROGRESS")} className="rounded-xl border border-[#a6c2aa] px-4 py-2 text-sm font-semibold text-[#336a48]">Mark In Progress</button>{(id==="T02"||id==="T05")&&<button onClick={()=>update("WAITING_EXTERNAL")} className="rounded-xl border border-[#a6c2aa] px-4 py-2 text-sm font-semibold text-[#336a48]">I&apos;ve submitted, waiting</button>}<button onClick={()=>update("COMPLETED")} className="rounded-xl bg-[#336a48] px-4 py-2 text-sm font-semibold text-white">Mark Complete</button></div>
     </>}
     {message&&<p role="status" className="mt-3 text-sm text-gray-700">{message}</p>}
-    </Panel><div className="mt-5 rounded-xl bg-[#f1f5f0] p-5 text-sm"><strong>Need help with this step?</strong><p className="mt-2 text-gray-600">Ask AI about this step, or use Contact My International Student Office in the assistant to draft an email.</p><a href="https://iss.washington.edu/" target="_blank" rel="noreferrer" className="mt-2 inline-block font-semibold text-[#336a48] underline">UW ISS website ↗</a></div>
+    </Panel><div className="mt-5 rounded-xl bg-[#f1f5f0] p-5 text-sm"><strong>Need help with this step?</strong><p className="mt-2 text-gray-600">Ask the assistant about this step, or draft an email to your school&apos;s international student office. The app does not send it.</p><button type="button" onClick={() => window.dispatchEvent(new CustomEvent("nn-open-contact", { detail: { entry: "task" } }))} className="mt-3 rounded-lg bg-[#336a48] px-4 py-2 font-semibold text-white">Ask my office about this step</button></div>
   </Shell>;
 }
 

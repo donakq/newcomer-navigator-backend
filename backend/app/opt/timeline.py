@@ -47,6 +47,7 @@ class Risk(str, Enum):
     WINDOW_CLOSED = "WINDOW_CLOSED"
     CONFLICT = "CONFLICT"
     SEVIS_DATE_UNCONFIRMED = "SEVIS_DATE_UNCONFIRMED"  # R taken from the OPT I-20 issue date
+    INFO = "INFO"  # filed I-765: a later offer start does not replace the start date on the form
 
 
 class WindowStatus(str, Enum):
@@ -262,6 +263,16 @@ def compute_timeline(inp: TimelineInput, params: TimelineParams) -> TimelineResu
         n5_date = inp.preferred_start
     else:
         n5_date = None
+    # PRD 6.2: after the I-765 is filed, changing the offer start does not recompute N5.
+    # N5 stays the start date written on the form (requested_start). INFO tells the student that.
+    if (
+        filed
+        and inp.requested_start is not None
+        and inp.has_offer
+        and inp.offer_start is not None
+        and inp.offer_start != inp.requested_start
+    ):
+        risks.append(Risk.INFO)
 
     # N6: estimated EAD arrival; N7: earliest day the student can start working.
     filing_date = inp.uscis_receipt or n3_date

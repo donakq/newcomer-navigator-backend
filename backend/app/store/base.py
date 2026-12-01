@@ -3,7 +3,8 @@
 import hashlib
 import secrets
 from dataclasses import dataclass, field
-from typing import Protocol
+from datetime import datetime
+from typing import Any, Protocol
 
 from app.config import DEFAULT_TIMEZONE
 from app.schemas.opt import AssistantFeedbackRequest, HistoryEntry, Profile, TaskStatus
@@ -51,6 +52,24 @@ class Store(Protocol):
     def add_feedback(self, user_id: str, feedback: AssistantFeedbackRequest) -> str:
         """Store one rating of an assistant answer. Returns its id."""
 
+    def archive_opt_plan(self, state: UserState) -> bool:
+        """Archive the live OPT plan and clear it, keeping school, degree and program end.
+        False when there is no OPT plan to archive. One transaction."""
+
+    def record_event(self, user_id: str | None, name: str, props: dict[str, Any]) -> None:
+        """Append one analytics event. props are already allowlisted."""
+
+    def events(self, user_id: str | None) -> list["StoredEvent"]:
+        """Events for this user, newest first. None returns anonymous events (user_id is null)."""
+
+
+@dataclass
+class StoredEvent:
+    name: str
+    props: dict[str, Any]
+    created_at: datetime
+    user_id: str | None
+
 
 def new_token() -> str:
     return secrets.token_urlsafe(24)
@@ -76,5 +95,27 @@ def apply_restore(state: UserState, entry: HistoryEntry) -> None:
 def clear_for_reset(state: UserState) -> None:
     """What starting over does to the live state: back to before onboarding, new plan version."""
     state.profile = None
+    state.task_statuses = {}
+    state.plan_version += 1
+
+
+def has_opt_plan(state: UserState) -> bool:
+    """True once the student has an OPT selection, stage, offer or task status worth keeping."""
+    profile = state.profile
+    if profile is None:
+        return False
+    return profile.opt_selection is not None or profile.stage is not None or profile.offer is not None \
+        or bool(state.task_statuses)
+
+
+def clear_opt_plan(state: UserState) -> None:
+    """Drop the live OPT plan. School, degree and program end stay, so onboarding is not repeated."""
+    from app.schemas.opt import StageDates
+
+    if state.profile is None:
+        return
+    state.profile = state.profile.model_copy(update={
+        "opt_selection": None, "stage": None, "stage_dates": StageDates(), "offer": None,
+    })
     state.task_statuses = {}
     state.plan_version += 1

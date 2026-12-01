@@ -30,7 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         {children}
-        {/* On every page. It reads the URL, which cacheComponents requires inside Suspense. */}
+        {/* Every page except sign-in and onboarding. It reads the URL, which cacheComponents requires inside Suspense. */}
         <Suspense fallback={null}><OptAssistantWidget /></Suspense>
         <SpeedInsights />
       </body>
