@@ -59,4 +59,4 @@ only for DEADLINE, START_DATE, TRACKING or NEXT_STEP questions about their own d
 
 def classify(message: str) -> Classification:
     """Raises app.ai.client.LLMUnavailable when the LLM can't be used; callers fall back to keyword rules."""
-    return client.parse(SYSTEM, message, Classification)
+    return client.parse(SYSTEM, message, Classification, step="classify")
