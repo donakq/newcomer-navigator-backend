@@ -244,6 +244,26 @@ def test_after_filing_n5_is_the_start_date_on_the_i765():
     )
     assert res.node("N5").date == filed_start
     assert res.node("N7").date == max(filed_start, date(2027, 6, 23))
+    assert Risk.INFO in res.risks  # offer start S is later than the date written on the I-765
+
+
+def test_filed_start_matching_offer_has_no_info():
+    res = compute_timeline(
+        offer(dso_rec=R, uscis_receipt=date(2027, 3, 25), requested_start=S), PARAMS
+    )
+    assert res.node("N5").date == S
+    assert Risk.INFO not in res.risks
+
+
+def test_changing_offer_start_after_filing_does_not_recompute_n5():
+    filed_start = date(2027, 7, 1)
+    res = compute_timeline(
+        offer(dso_rec=R, uscis_receipt=date(2027, 3, 25), requested_start=filed_start,
+              offer_start=date(2027, 8, 1)),
+        PARAMS,
+    )
+    assert res.node("N5").date == filed_start
+    assert Risk.INFO in res.risks
 
 
 # --- Reviewed UW policy (2026-11-16): business days, school I-20 deadline, SEVIS vs I-20 issue date ---

@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.store.sql import Base, SqlStore
+from app.store.sql import Base, EventRow, SqlStore
 
 
 def test_thumbs_up_is_saved(client, auth, store):
@@ -86,7 +86,14 @@ def test_delete_account_removes_history_and_feedback(client, auth, store):
     assert client.delete("/api/me", headers=auth).status_code == 204
     with Session(store.engine) as db:
         for table in Base.metadata.sorted_tables:
-            assert db.scalar(select(func.count()).select_from(table)) == 0, table.name
+            count = db.scalar(select(func.count()).select_from(table))
+            if table.name == "analytics_events":
+                # The deletion itself is counted, with no user id and no other payload.
+                assert count == 1
+                row = db.scalar(select(EventRow))
+                assert row is not None and row.user_id is None and row.name == "account_deleted" and row.props == {}
+            else:
+                assert count == 0, table.name
 
 
 def _onboard(client, auth, p="2027-12-15"):

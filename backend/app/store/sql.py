@@ -7,7 +7,7 @@ add Alembic migrations instead.
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, create_engine, delete, select
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, create_engine, delete, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import StaticPool
@@ -16,7 +16,8 @@ from app.mock.opt_demo import policy_version
 from app.opt.content import get_content
 from app.schemas.opt import (AssistantFeedbackRequest, HistoryEntry, Offer, OptSelection, ProcessingChoice, Profile,
                              School, StageDates, TaskStatus)
-from app.store.base import SESSION_DAYS, UserState, apply_restore, clear_for_reset, hash_token, new_token
+from app.store.base import (SESSION_DAYS, StoredEvent, UserState, apply_restore, clear_for_reset, clear_opt_plan,
+                            has_opt_plan, hash_token, new_token)
 
 
 def _now() -> datetime:
@@ -114,6 +115,15 @@ class FeedbackRow(Base):  # thumbs up / down on an assistant answer; no question
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class EventRow(Base):  # PRD 8.6: category, bucket and count only. No dates, email or message text.
+    __tablename__ = "analytics_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    props: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 PROFILE_DATE_FIELDS = tuple(StageDates.model_fields)
 PROCESSING_FIELDS = tuple(ProcessingChoice.model_fields)
 OFFER_FIELDS = ("has_offer", "offer_start_date", "start_flexible", "start_preference", "preferred_start_date",
@@ -169,6 +179,9 @@ class SqlStore:
             if user_id:
                 for table in (FeedbackRow, HistoryRow, TaskRow, ProcessingRow, OfferRow, ProfileRow, SessionRow):
                     db.execute(delete(table).where(table.user_id == user_id))
+                db.execute(delete(EventRow).where(EventRow.user_id == user_id, EventRow.name != "account_deleted"))
+                db.execute(update(EventRow).where(
+                    EventRow.user_id == user_id, EventRow.name == "account_deleted").values(user_id=None))
                 db.execute(delete(UserRow).where(UserRow.id == user_id))
 
     # --- user state ---
@@ -265,6 +278,27 @@ class SqlStore:
             rows = db.scalars(select(HistoryRow).where(HistoryRow.user_id == user_id)
                               .order_by(HistoryRow.archived_at.desc(), HistoryRow.plan_version.desc())).all()
             return [_to_history_entry(r) for r in rows]
+
+    def archive_opt_plan(self, state: UserState) -> bool:
+        with Session(self.engine) as db, db.begin():
+            if db.get(UserRow, state.user_id) is None or not has_opt_plan(state):
+                return False
+            self._archive(db, state)
+            clear_opt_plan(state)
+            self._save(db, state)
+        return True
+
+    def record_event(self, user_id: str | None, name: str, props: dict) -> None:
+        with Session(self.engine) as db, db.begin():
+            db.add(EventRow(id=str(uuid.uuid4()), user_id=user_id, name=name, props=dict(props)))
+
+    def events(self, user_id: str | None) -> list[StoredEvent]:
+        with Session(self.engine) as db:
+            query = select(EventRow).order_by(EventRow.created_at.desc())
+            query = query.where(EventRow.user_id.is_(None) if user_id is None else EventRow.user_id == user_id)
+            rows = db.scalars(query).all()
+            return [StoredEvent(name=r.name, props=dict(r.props or {}), created_at=r.created_at, user_id=r.user_id)
+                    for r in rows]
 
     # --- assistant feedback ---
 

@@ -1,12 +1,21 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { api, getToken, type ApiAssistantReply, type ApiDraft, type ApiOffice, type FeedbackReason } from "@/lib/api";
+import { api, getToken, track, type ApiAssistantReply, type ApiDraft, type ApiOffice, type FeedbackReason } from "@/lib/api";
 import { actions, useDemoProfile } from "@/lib/demo";
 
 type View = "default" | "answer" | "contact";
-type Message = { role: "user" | "assistant"; text: string; sources?: { title: string; url: string | null }[]; conversationId?: string; intent?: string | null; scope?: string };
+type ContactEntry = "widget" | "task" | "escalation";
+type AssistantAction = { kind: string; label: string; target: string | null };
+type Message = { role: "user" | "assistant"; text: string; sources?: { title: string; url: string | null }[]; conversationId?: string; intent?: string | null; scope?: string; actions?: AssistantAction[] };
+
+function widgetHidden(path: string): boolean {
+  return path === "/login" || path.startsWith("/login/")
+    || path === "/setup" || path.startsWith("/setup/")
+    || path === "/onboarding" || path.startsWith("/onboarding/");
+}
 const QUESTION_TYPES: Record<string, string> = { "Confirm dates": "CONFIRM_DATES", "I-20 status": "I20_STATUS", Documents: "DOCUMENTS", "RFE or denial": "RFE_OR_DENIAL", Other: "OTHER" };
 
 function pageOf(path: string): { page: string; taskId: string | null } {
@@ -103,6 +112,7 @@ export default function OptAssistantWidget() {
   const chips = [...suggestedQuestions(path, profile.optIntent === "AFTER_GRADUATION"), "I'm stuck"];
   const [office, setOffice] = useState<ApiOffice | null>(null);
   const [officeError, setOfficeError] = useState(false);
+  const openContact = useRef<(entry: ContactEntry) => void>(() => {});
 
   useEffect(() => {
     const panel = conversation.current;
@@ -120,7 +130,7 @@ export default function OptAssistantWidget() {
     try {
       const reply = await api<ApiAssistantReply>("POST", "/api/assistant/messages", { message: entered, current_page: page, current_task_id: taskId, conversation_id: conversationId });
       setConversationId(reply.conversation_id);
-      setMessages(old => [...old, { role: "assistant", text: reply.answer, sources: reply.sources, conversationId: reply.conversation_id, intent: reply.intent, scope: reply.scope }]);
+      setMessages(old => [...old, { role: "assistant", text: reply.answer, sources: reply.sources, conversationId: reply.conversation_id, intent: reply.intent, scope: reply.scope, actions: reply.actions }]);
     } catch (e) {
       setMessages(old => [...old, { role: "assistant", text: `The assistant is unavailable right now (${e instanceof Error ? e.message : "error"}). Please check with UW ISS.` }]);
     } finally {
@@ -128,32 +138,66 @@ export default function OptAssistantWidget() {
     }
   }
 
-  async function prepareDraft() {
+  function questionType() {
+    return QUESTION_TYPES[topic] ?? "OTHER";
+  }
+
+  async function prepareDraft(tone: "DEFAULT" | "SHORTER" | "MORE_FORMAL" = "DEFAULT") {
     setCopyNote("");
     const { taskId } = pageOf(path);
     try {
-      const d = await api<ApiDraft>("POST", "/api/me/dso-drafts", { question_type: QUESTION_TYPES[topic] ?? "OTHER", user_question: contactQuestion.trim() || "[DESCRIBE YOUR QUESTION]", current_task_id: taskId, conversation_id: conversationId });
+      const d = await api<ApiDraft>("POST", "/api/me/dso-drafts", { question_type: questionType(), user_question: contactQuestion.trim() || "[DESCRIBE YOUR QUESTION]", current_task_id: taskId, conversation_id: conversationId, tone });
       setDraft({ subject: d.subject, body: d.body });
     } catch {
       setDraft(fallbackDraft(topic, contactQuestion, profile.stage));
     }
   }
 
-  function showContact() {
+  function showContact(entry: ContactEntry = "widget") {
     setOfficeError(false);
     api<ApiOffice>("GET", "/api/schools/uw/office").then(setOffice).catch(() => setOfficeError(true));
     setContactQuestion(messages.filter(m => m.role === "user").at(-1)?.text || question);
     setView("contact");
     setCopyNote("");
+    setOpen(true);
+    track("contact_panel_opened", { entry });
   }
+  openContact.current = showContact;
+
+  useEffect(() => {
+    function onOpen(ev: Event) {
+      const entry = (ev as CustomEvent<{ entry?: string }>).detail?.entry;
+      openContact.current(entry === "task" || entry === "escalation" ? entry : "widget");
+    }
+    window.addEventListener("nn-open-contact", onOpen);
+    return () => window.removeEventListener("nn-open-contact", onOpen);
+  }, []);
 
   async function copyDraft() {
     if (!draft) return;
-    try { await navigator.clipboard.writeText(`Subject: ${draft.subject}\n\n${draft.body}`); setCopyNote("Draft copied. Review before sending."); }
+    try { await navigator.clipboard.writeText(`Subject: ${draft.subject}\n\n${draft.body}`); setCopyNote("Draft copied. Review before sending."); track("draft_used", { question_type: questionType(), action: "copy" }); }
     catch { setCopyNote("Copy failed. Select and copy the draft manually."); }
   }
 
-  // Mounted once in the root layout, so it is on every page, signed in or not.
+  function openInMail() {
+    if (!draft) return;
+    const email = office?.contact_email;
+    if (!email) { setCopyNote("This office has no email address on file. Copy the draft instead."); return; }
+    if (`Subject: ${draft.subject}\n\n${draft.body}`.length > 1800) { setCopyNote("This draft is too long to open in mail. Copy it instead."); return; }
+    window.location.href = `mailto:${email}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
+    track("draft_used", { question_type: questionType(), action: "open_mail" });
+  }
+
+  async function openOfficialForm() {
+    if (!draft || !office?.advising_form_url) return;
+    try { await navigator.clipboard.writeText(`Subject: ${draft.subject}\n\n${draft.body}`); setCopyNote("Draft copied. The official form is opening — paste it there. The app does not send it."); }
+    catch { setCopyNote("Copy failed. Select the draft, then open the official form."); }
+    window.open(office.advising_form_url, "_blank", "noopener,noreferrer");
+    track("draft_used", { question_type: questionType(), action: "official_form" });
+  }
+
+  // Login and onboarding do not show the assistant (PRD 7.1). Every other page does.
+  if (widgetHidden(path)) return null;
   const signedIn = !!getToken();
 
   return <div id="ask-ai" className="fixed bottom-4 right-4 z-50 text-[#252d29] sm:bottom-6 sm:right-6">
@@ -161,7 +205,6 @@ export default function OptAssistantWidget() {
       <header className="flex shrink-0 items-center justify-between bg-[#eef4ed] px-5 py-4">
         <div><h2 className="font-semibold text-[#244b35]">✦ OPT Assistant</h2><p className="text-xs text-gray-600">UW · Post-Completion OPT · Demo</p></div>
         <div className="flex items-center gap-2">
-          {view !== "contact" && <button type="button" onClick={showContact} className="rounded-lg px-2 py-1 text-xs font-semibold text-[#336a48] hover:bg-white">Contact UW ISS</button>}
           <button type="button" onClick={() => setOpen(false)} aria-label="Close assistant" className="rounded-lg px-2 py-1 text-lg hover:bg-white">×</button>
         </div>
       </header>
@@ -174,11 +217,12 @@ export default function OptAssistantWidget() {
             {!office && !officeError && <p role="status">Loading UW ISS contact details…</p>}
             {office && <>
               <p className="font-semibold">{office.office_display_name}</p>
-              {office.phone && <p className="mt-1">{office.phone}</p>}
+              {office.contact_email && <p className="mt-1"><a className="font-semibold text-[#336a48] underline" href={`mailto:${office.contact_email}`}>{office.contact_email}</a></p>}
+              {office.phone && <p className="mt-1"><a className="font-semibold text-[#336a48] underline" href={`tel:${office.phone.replace(/[^\d+]/g, "")}`}>{office.phone}</a></p>}
               {office.office_hours && <p className="mt-1">{office.office_hours}</p>}
               {office.notes && <p className="mt-2 text-xs text-gray-600">{office.notes}</p>}
-              {office.preferred_channel === "FORM" && office.advising_form_url && <a href={office.advising_form_url} target="_blank" rel="noreferrer" className="mt-3 block font-semibold text-[#336a48] underline">Open the UW ISS advising form ↗</a>}
-              {office.contact_page_url && <a href={office.contact_page_url} target="_blank" rel="noreferrer" className="mt-2 inline-block font-semibold text-[#336a48] underline">UW ISS contact page ↗</a>}
+              {(office.preferred_channel === "FORM" || office.preferred_channel === "PORTAL") && office.advising_form_url && <a href={office.advising_form_url} target="_blank" rel="noreferrer" className="mt-3 block rounded-lg bg-[#336a48] px-3 py-2 text-center font-semibold text-white">Open the official form ↗</a>}
+              {office.contact_page_url && <a href={office.contact_page_url} target="_blank" rel="noreferrer" className="mt-2 inline-block font-semibold text-[#336a48] underline">Official contact page ↗</a>}
             </>}
           </div>
           <label className="block space-y-1 font-medium">What do you need help with?
@@ -189,12 +233,18 @@ export default function OptAssistantWidget() {
           <label className="block space-y-1 font-medium">Describe your question
             <textarea rows={3} value={contactQuestion} onChange={e => { setContactQuestion(e.target.value); setDraft(null); }} className="mt-1 w-full rounded-xl border border-[#d9e0d8] p-3 font-normal" placeholder="What would you like to ask your school's international student office?" />
           </label>
-          <button type="button" onClick={prepareDraft} className="w-full rounded-xl bg-[#336a48] px-4 py-3 font-semibold text-white">{office?.preferred_channel === "FORM" ? "Draft my question" : "Draft my email"}</button>
+          <button type="button" onClick={() => prepareDraft()} className="w-full rounded-xl bg-[#336a48] px-4 py-3 font-semibold text-white">{office?.preferred_channel === "FORM" ? "Draft my question" : "Draft my email"}</button>
           {draft && <div className="space-y-2 rounded-xl border border-[#dbe4d9] p-3">
             <p className="text-xs text-gray-600">Editable draft — fill in the [PLACEHOLDERS]. The app never sends it.</p>
             <label className="block text-xs font-semibold">Subject<input value={draft.subject} onChange={e => setDraft({ ...draft, subject: e.target.value })} className="mt-1 w-full rounded-lg border p-2 text-sm font-normal" /></label>
             <label className="block text-xs font-semibold">Body<textarea rows={9} value={draft.body} onChange={e => setDraft({ ...draft, body: e.target.value })} className="mt-1 w-full rounded-lg border p-2 text-sm font-normal" /></label>
-            <button type="button" onClick={copyDraft} className="rounded-lg border border-[#336a48] px-3 py-2 font-semibold text-[#336a48]">Copy draft</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={copyDraft} className="rounded-lg border border-[#336a48] px-3 py-2 font-semibold text-[#336a48]">Copy</button>
+              {office?.contact_email && <button type="button" onClick={openInMail} className="rounded-lg border border-[#336a48] px-3 py-2 font-semibold text-[#336a48]">Open in Mail</button>}
+              {office?.advising_form_url && (office.preferred_channel === "FORM" || office.preferred_channel === "PORTAL") && <button type="button" onClick={openOfficialForm} className="rounded-lg border border-[#336a48] px-3 py-2 font-semibold text-[#336a48]">Go to official form</button>}
+              <button type="button" onClick={() => prepareDraft("SHORTER")} className="rounded-lg border border-[#d9e0d8] px-3 py-2 font-semibold text-[#336a48]">Shorter</button>
+              <button type="button" onClick={() => prepareDraft("MORE_FORMAL")} className="rounded-lg border border-[#d9e0d8] px-3 py-2 font-semibold text-[#336a48]">More formal</button>
+            </div>
             {copyNote && <p role="status" className="text-xs text-gray-600">{copyNote}</p>}
           </div>}
         </> : <>
@@ -207,7 +257,7 @@ export default function OptAssistantWidget() {
             {chips.map(q => <button type="button" key={q} onClick={() => submitQuestion(q)} className="rounded-full border border-[#dce4da] px-3 py-2 text-xs text-[#2c5d40] hover:bg-[#f2f6f0]">{q}</button>)}
           </div>}
           <div aria-live="polite" className="space-y-3">
-            {messages.map((m, i) => <div key={i} className={`rounded-xl p-3 leading-relaxed ${m.role === "user" ? "ml-7 bg-[#eaf2e9]" : "mr-5 border border-[#e4e9e3] bg-[#fafbf9]"}`}><p className="mb-1 text-xs font-semibold text-gray-600">{m.role === "user" ? "You" : "OPT Assistant · Demo"}</p><p className="whitespace-pre-line">{m.text}</p>{m.sources && m.sources.length > 0 && <p className="mt-2 text-xs text-gray-500">Sources: {m.sources.map(src => src.url ? <a key={src.title} href={src.url} target="_blank" rel="noreferrer" className="underline">{src.title}</a> : <span key={src.title}>{src.title} (link pending review)</span>)}</p>}{m.role === "assistant" && i === messages.length - 1 && m.conversationId && signedIn && <FeedbackBar key={i} message={m} page={pageOf(path).page} officePage={officePage} />}</div>)}
+            {messages.map((m, i) => <div key={i} className={`rounded-xl p-3 leading-relaxed ${m.role === "user" ? "ml-7 bg-[#eaf2e9]" : "mr-5 border border-[#e4e9e3] bg-[#fafbf9]"}`}><p className="mb-1 text-xs font-semibold text-gray-600">{m.role === "user" ? "You" : "OPT Assistant · Demo"}</p><p className="whitespace-pre-line">{m.text}</p>{m.sources && m.sources.length > 0 && <p className="mt-2 text-xs text-gray-500">Sources: {m.sources.map(src => src.url ? <a key={src.title} href={src.url} target="_blank" rel="noreferrer" className="underline">{src.title}</a> : <span key={src.title}>{src.title} (link pending review)</span>)}</p>}{m.actions && m.actions.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{m.actions.map(a => a.kind === "OPEN_TASK" && a.target ? <Link key={a.kind + a.label} href={`/opt/tasks/${a.target}`} className="rounded-lg bg-[#336a48] px-3 py-1.5 text-xs font-semibold text-white">{a.label}</Link> : <button key={a.kind + a.label} type="button" onClick={() => showContact("escalation")} className="rounded-lg border border-[#336a48] px-3 py-1.5 text-xs font-semibold text-[#336a48]">{a.kind === "OPEN_CONTACT_PANEL" ? "Draft an email to UW ISS" : a.label}</button>)}</div>}{m.role === "assistant" && i === messages.length - 1 && m.conversationId && signedIn && <FeedbackBar key={i} message={m} page={pageOf(path).page} officePage={officePage} />}</div>)}
             {busy && <p role="status" className="text-xs text-gray-600">OPT Assistant is replying…</p>}
           </div>
         </>}
@@ -224,6 +274,7 @@ export default function OptAssistantWidget() {
         />
         <button type="submit" disabled={!question.trim() || busy} className="rounded-xl bg-[#336a48] px-4 py-2 font-semibold text-white disabled:opacity-50">Send</button>
       </form>}
+      {view !== "contact" && <div className="shrink-0 border-t border-[#e4e9e3] bg-white px-4 py-3"><button type="button" onClick={() => showContact("widget")} className="w-full rounded-xl border border-[#336a48] px-3 py-2 text-sm font-semibold text-[#336a48]">Contact My International Student Office</button></div>}
       <footer className="shrink-0 border-t border-[#e4e9e3] bg-[#fafbf9] px-4 py-3"><p className="text-[11px] leading-relaxed text-gray-600">{DISCLAIMER}</p><p className="mt-1 text-[11px] text-gray-500">Keep passport, SEVIS, I-94 and student ID numbers out of this chat.</p></footer>
     </section>}
     <button id="opt-assistant-toggle" type="button" onClick={() => setOpen(x => !x)} aria-expanded={open} aria-label="Toggle OPT assistant" className="ml-auto block rounded-full bg-[#336a48] px-5 py-3 text-sm font-semibold text-white shadow-xl">{open ? "Close" : "✦ Ask AI"}</button>
