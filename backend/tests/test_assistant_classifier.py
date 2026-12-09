@@ -60,11 +60,11 @@ def test_llm_sees_redacted_message(client, fake_llm):
 # --- Routing is decided in code ---
 
 
-def test_out_of_scope_uses_refusal_template_with_topic(client, fake_llm):
+def test_out_of_scope_uses_the_short_refusal(client, fake_llm):
     fake_llm.label = _label(intent=None, scope="OUT", topic="H-1B")
     data = _ask(client, "How does the H-1B lottery work?")
     assert data["scope"] == "OUT"
-    assert "only help with OPT" in data["answer"] and "H-1B" in data["answer"]
+    assert data["answer"] == "I can only help with OPT applications in this app."
     assert [a["kind"] for a in data["actions"]] == ["OPEN_CONTACT_PANEL"]
 
 
@@ -118,7 +118,7 @@ def test_follows_the_students_language(client, fake_llm):
     fake_llm.label = _label(intent=None, scope="OUT", topic="H-1B")
     data = _ask(client, "H-1B 抽签怎么算？")
     assert data["language"] == "zh"
-    assert "本应用目前只提供 OPT" in data["answer"]
+    assert data["answer"] == "本应用目前只提供 OPT 申请相关帮助。"
 
 
 # --- Fallback: the chat keeps working without the LLM ---

@@ -1,8 +1,10 @@
 # C7 + C9 AI text templates (Data Spec 2.6). Source: "OPT Timeline Policy Reviewed", G2 + G4.
 # Placeholders: {topic}, {office_display_name} (the PDF's {office}).
 refusal:
-  en: "I can only help with OPT applications in this app. For questions about {topic}, please contact {office_display_name} or visit its website."
-  zh: "本应用目前只提供 OPT 申请相关帮助。关于{topic}的问题，请联系{office_display_name}或访问其官方网站。"
+  # Shortened 2026-12-08 (team decision): the "contact {office_display_name}" sentence was removed; the reply still
+  # carries the Contact My International Student Office button.
+  en: "I can only help with OPT applications in this app."
+  zh: "本应用目前只提供 OPT 申请相关帮助。"
 unsupported_opt:
   en: "This app currently supports initial Post-Completion OPT only. For questions about other OPT types, please contact {office_display_name}."
   zh: "本应用目前仅支持首次毕业后 OPT 申请。如需了解其他 OPT 类型，请联系{office_display_name}。"
