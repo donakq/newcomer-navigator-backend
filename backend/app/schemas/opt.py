@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 from enum import Enum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -513,3 +514,21 @@ class HistoryEntry(BaseModel):
 
 class HistoryResponse(BaseModel):
     entries: list[HistoryEntry]  # newest first
+
+
+# --- Analytics (PRD 8.6). Props are categories only; no dates, email or message text. ---
+
+
+class AnalyticsEventRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    props: dict[str, Any] = Field(default_factory=dict)
+
+
+class AnalyticsEvent(BaseModel):
+    name: str
+    props: dict[str, Any]
+    created_at: datetime
+
+
+class AnalyticsEventsResponse(BaseModel):
+    events: list[AnalyticsEvent]

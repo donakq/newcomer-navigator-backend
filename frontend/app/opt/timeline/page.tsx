@@ -15,6 +15,7 @@ const riskStyles: Record<TimelineWarning["code"], string> = {
   CONFLICT: "border-red-300 bg-red-50 text-red-950",
   OUT_OF_SCOPE: "border-red-300 bg-red-50 text-red-950",
   MISSING_INFO: "border-slate-200 bg-slate-50 text-slate-800",
+  INFO: "border-sky-300 bg-sky-50 text-sky-950",
 };
 function dayCount(date: string): string {
   if (!date) return "Date not confirmed";

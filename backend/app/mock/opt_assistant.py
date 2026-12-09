@@ -199,6 +199,8 @@ def draft(req: DsoDraftRequest, profile: Profile) -> DsoDraftResponse:
         "",
         f"I have read the information on the {office.office_display_name} website.",
     ]
+    if req.tone == DraftTone.MORE_FORMAL:
+        lines += ["", "I would be grateful for your guidance on the question above."]
     if req.tone != DraftTone.SHORTER:
         lines += ["", "Thank you for your help.", "", "Best regards,", "[YOUR FULL NAME]"]
     return DsoDraftResponse(

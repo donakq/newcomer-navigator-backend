@@ -39,8 +39,8 @@ export function Shell({ children, wide = false, showNav = true }: { children: Re
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <section className={`rounded-2xl border border-[#e4e9e3] bg-white p-5 shadow-[0_4px_16px_rgba(46,76,54,.04)] sm:p-7 ${className}`}>{children}</section>;
 }
-export function PrimaryLink({ href, children }: { href: string; children: ReactNode }) {
-  return <Link href={href} className="inline-flex items-center justify-center rounded-xl bg-[#336a48] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#28583b]">{children}</Link>;
+export function PrimaryLink({ href, children, onClick }: { href: string; children: ReactNode; onClick?: () => void }) {
+  return <Link href={href} onClick={onClick} className="inline-flex items-center justify-center rounded-xl bg-[#336a48] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#28583b]">{children}</Link>;
 }
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return <label className="block space-y-2"><span className="block text-sm font-semibold">{label}</span>{children}{hint && <span className="block text-xs leading-relaxed text-gray-500">{hint}</span>}</label>;

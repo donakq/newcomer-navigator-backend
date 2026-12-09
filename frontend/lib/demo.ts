@@ -230,6 +230,11 @@ export const actions = {
     await refresh();
     return state.setupStep;
   },
+  /** Home → Change OPT selection. The current plan is kept in history and is no longer active. */
+  async archiveOptPlan() {
+    await api("POST", "/api/me/opt-plan/archive").catch(handleError);
+    await refresh();
+  },
   async history() {
     const res = await api<{ entries: ApiHistoryEntry[] }>("GET", "/api/me/history").catch(handleError);
     return res.entries;
@@ -292,7 +297,7 @@ export function formatDate(iso: string | null | undefined): string {
 // --- Timeline view model (from the backend plan; no date math here) ---
 
 export type TimelineWarning = {
-  code: "AT_RISK" | "GAP_WARNING" | "WINDOW_CLOSED" | "CONFLICT" | "OUT_OF_SCOPE" | "MISSING_INFO" | "SEVIS_DATE_UNCONFIRMED";
+  code: "AT_RISK" | "GAP_WARNING" | "WINDOW_CLOSED" | "CONFLICT" | "OUT_OF_SCOPE" | "MISSING_INFO" | "SEVIS_DATE_UNCONFIRMED" | "INFO";
   message: string;
   action: string;
   taskId?: string;
@@ -330,6 +335,7 @@ export const RISK_TEXT: Record<string, Omit<TimelineWarning, "code">> = {
   WINDOW_CLOSED: { message: "The filing window closed 60 days after your Program End Date.", action: "Contact UW ISS" },
   CONFLICT: { message: "The dates you entered don't leave a valid filing date.", action: "Check your dates with UW ISS", taskId: "T03" },
   OUT_OF_SCOPE: { message: "An offer that starts on or before your Program End Date is not post-completion OPT.", action: "Contact UW ISS" },
+  INFO: { message: "After you file Form I-765, the start date on the form usually cannot be changed. This timeline kept the date you already filed. Check with UW ISS or USCIS before you rely on a new offer start.", action: "Contact UW ISS" },
 };
 
 export function buildDemoTimeline(profile: Profile, plan: ApiPlan | null): TimelineView {

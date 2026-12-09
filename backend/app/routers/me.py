@@ -6,6 +6,7 @@ A request that fails before _commit() saves nothing.
 
 from fastapi import APIRouter, Depends, Header, Response
 
+from app.analytics import CLIENT_EVENTS, onboarding_props, record
 from app.deps import current_session
 from app.errors import ApiError
 from app.mock import opt_assistant, opt_demo
@@ -15,6 +16,9 @@ from app.opt.content import TaskTemplate, get_content
 from app.opt.timeline import StartPreference
 from app.store import UserState, get_store
 from app.schemas.opt import (
+    AnalyticsEvent,
+    AnalyticsEventRequest,
+    AnalyticsEventsResponse,
     ChecklistResponse,
     DsoDraftRequest,
     DsoDraftResponse,
@@ -145,6 +149,8 @@ def onboarding(body: OnboardingRequest, state: UserState = Depends(current_state
     )
     state.task_statuses = {}
     _commit(state)
+    record(state.user_id, "onboarding_completed", onboarding_props(
+        body.degree_level.value, body.program_end_date, state.timezone))
     return ProfileResponse(profile=state.profile)
 
 
@@ -155,15 +161,21 @@ def get_profile(state: UserState = Depends(current_state)) -> ProfileResponse:
 
 @router.patch("/profile", response_model=ProfilePatchResponse)
 def patch_profile(body: ProfilePatch, state: UserState = Depends(current_state)) -> ProfilePatchResponse:
+    profile = _profile(state)
     changes = body.model_dump(exclude_none=True)
-    state.profile = _profile(state).model_copy(update=changes)
+    state.profile = profile.model_copy(update=changes)
     _plan(state)  # a new end date can break saved inputs (e.g. a preferred start outside P+1..P+60)
     _commit(state, plan_changed="program_end_date" in changes)
+    for field in changes:
+        record(state.user_id, "profile_updated", {"field": field})
+    if "program_end_date" in changes and changes["program_end_date"] != profile.program_end_date:
+        record(state.user_id, "timeline_inputs_changed", {"field": "program_end_date"})
     return ProfilePatchResponse(profile=state.profile, plan_version=state.plan_version)
 
 
 @router.delete("", status_code=204, response_class=Response)
-def delete_account(token: str = Depends(current_session)) -> Response:
+def delete_account(token: str = Depends(current_session), state: UserState = Depends(current_state)) -> Response:
+    record(state.user_id, "account_deleted", {})
     get_store().delete_user(token)
     return Response(status_code=204)
 
@@ -218,6 +230,8 @@ def opt_selection(body: OptSelectionRequest, state: UserState = Depends(current_
     state.profile = profile.model_copy(update={"opt_selection": selection})
     state.task_statuses["T01"] = TaskStatus.COMPLETED  # Select OPT is how T01 gets done
     _commit(state)
+    record(state.user_id, "opt_selected", {
+        "opt_intent": body.opt_intent.value, "first_time_at_level": body.first_time_at_level})
     return OptSelectionResponse(opt_type=OptType.POST_COMPLETION)
 
 
@@ -231,6 +245,9 @@ def status(body: StatusRequest, state: UserState = Depends(current_state)) -> St
     _reopen_tasks_missing_dates(state, dates)
     _apply_stage(state, body.stage)
     _commit(state)
+    if dates.dso_rec_date != profile.stage_dates.dso_rec_date:
+        record(state.user_id, "timeline_inputs_changed", {"field": "dso_rec_date"})
+    record(state.user_id, "status_saved", {"stage": body.stage.value})
     return StatusResponse(stage=body.stage, stage_dates=dates)
 
 
@@ -243,9 +260,14 @@ def offer(body: Offer, state: UserState = Depends(current_state)) -> Offer:
         _require(body, ["start_preference"])
         if body.start_preference == StartPreference.SPECIFIC_DATE:
             _require(body, ["preferred_start_date"])
+    previous_start = profile.offer.offer_start_date if profile.offer else None
     state.profile = profile.model_copy(update={"offer": body})
-    _plan(state)  # reject inputs the timeline engine can't use, before keeping them
+    plan = _plan(state)  # reject inputs the timeline engine can't use, before keeping them
     _commit(state)
+    if body.has_offer and body.offer_start_date != previous_start:
+        record(state.user_id, "timeline_inputs_changed", {"field": "offer_start_date"})
+    record(state.user_id, "timeline_generated", {
+        "branch": plan.branch, "risk_labels": [r.value for r in plan.risk_labels]})
     return body
 
 
@@ -263,10 +285,21 @@ def processing_times(body: ProcessingChoice, state: UserState = Depends(current_
     return body
 
 
+@router.post("/opt-plan/archive", status_code=204, response_class=Response)
+def archive_opt_plan(state: UserState = Depends(current_state)) -> Response:
+    """Home → Change OPT selection (PRD QA28): keep the old plan in history and stop showing it."""
+    _profile(state)
+    get_store().archive_opt_plan(state)
+    return Response(status_code=204)
+
+
 @router.post("/opt-plan/generate", response_model=Plan)
 def generate_plan(state: UserState = Depends(current_state)) -> Plan:
     _commit(state)
-    return _plan(state)
+    plan = _plan(state)
+    record(state.user_id, "timeline_generated", {
+        "branch": plan.branch, "risk_labels": [r.value for r in plan.risk_labels]})
+    return plan
 
 
 @router.get("/opt-plan", response_model=Plan)
@@ -294,6 +327,7 @@ def patch_task(task_id: str, body: TaskPatchRequest, state: UserState = Depends(
     if current.status == TaskStatus.BLOCKED and body.status:
         names = ", ".join(f'"{get_content().tasks[t].title}"' for t in current.blocked_by)  # names, not codes
         raise ApiError(409, "task_blocked", f"Finish {names} first")
+    previous = state.task_statuses.get(task_id, TaskStatus.NOT_STARTED)
     dates = profile.stage_dates.model_copy(update=body.model_dump(exclude={"status"}, exclude_none=True))
     if body.status == TaskStatus.COMPLETED:
         _require(dates, tpl.complete_requires)  # already-saved dates count
@@ -307,10 +341,33 @@ def patch_task(task_id: str, body: TaskPatchRequest, state: UserState = Depends(
     if body.status:
         state.task_statuses[task_id] = body.status
     _commit(state)
+    if dates.dso_rec_date != profile.stage_dates.dso_rec_date:
+        record(state.user_id, "timeline_inputs_changed", {"field": "dso_rec_date"})
+    if body.status and body.status != previous:
+        record(state.user_id, "task_status_changed", {
+            "task_id": task_id, "from_status": previous.value, "to_status": body.status.value})
     plan = _plan(state)
     return TaskPatchResponse(task=next(t for t in plan.tasks if t.id == task_id), plan_version=plan.version)
 
 
 @router.post("/dso-drafts", response_model=DsoDraftResponse)
 def dso_draft(body: DsoDraftRequest, state: UserState = Depends(current_state)) -> DsoDraftResponse:
+    record(state.user_id, "draft_generated", {"question_type": body.question_type.value})
     return opt_assistant.draft(body, _profile(state))
+
+
+@router.post("/events", status_code=204, response_class=Response)
+def post_event(body: AnalyticsEventRequest, state: UserState = Depends(current_state)) -> Response:
+    """UI-only events (opening a panel, copying a draft). The server drops anything that is not a category."""
+    if body.name not in CLIENT_EVENTS:
+        raise ApiError(422, "validation_error", "Unknown analytics event")
+    record(state.user_id, body.name, body.props)
+    return Response(status_code=204)
+
+
+@router.get("/events", response_model=AnalyticsEventsResponse)
+def list_events(state: UserState = Depends(current_state)) -> AnalyticsEventsResponse:
+    rows = get_store().events(state.user_id)
+    return AnalyticsEventsResponse(events=[
+        AnalyticsEvent(name=row.name, props=row.props, created_at=row.created_at) for row in rows
+    ])

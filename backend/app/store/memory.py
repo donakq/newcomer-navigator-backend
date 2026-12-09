@@ -8,7 +8,8 @@ import uuid
 from datetime import datetime, timezone
 
 from app.schemas.opt import AssistantFeedbackRequest, HistoryEntry
-from app.store.base import UserState, apply_restore, clear_for_reset, hash_token, new_token
+from app.store.base import (StoredEvent, UserState, apply_restore, clear_for_reset, clear_opt_plan, has_opt_plan,
+                            hash_token, new_token)
 
 
 class MemoryStore:
@@ -17,6 +18,7 @@ class MemoryStore:
         self._sessions: dict[str, str] = {}  # token hash -> user_id
         self._history: dict[str, list[HistoryEntry]] = {}  # by user_id, oldest first
         self._feedback: dict[str, list[AssistantFeedbackRequest]] = {}  # by user_id
+        self._events: list[StoredEvent] = []
 
     def _by_email(self, email: str) -> UserState | None:
         return next((u for u in self._users.values() if u.email == email), None)
@@ -50,6 +52,14 @@ class MemoryStore:
             self._users.pop(user_id, None)
             self._history.pop(user_id, None)
             self._feedback.pop(user_id, None)
+            kept: list[StoredEvent] = []
+            for event in self._events:
+                if event.user_id != user_id:
+                    kept.append(event)
+                elif event.name == "account_deleted":
+                    event.user_id = None  # keep the count, drop the link to the person
+                    kept.append(event)
+            self._events = kept
             for h in [h for h, u in self._sessions.items() if u == user_id]:
                 del self._sessions[h]
 
@@ -79,6 +89,22 @@ class MemoryStore:
 
     def history(self, user_id: str) -> list[HistoryEntry]:
         return copy.deepcopy(list(reversed(self._history.get(user_id, []))))
+
+    def archive_opt_plan(self, state: UserState) -> bool:
+        if state.user_id not in self._users or not has_opt_plan(state):
+            return False
+        self._archive(state)
+        clear_opt_plan(state)
+        self.save(state)
+        return True
+
+    def record_event(self, user_id: str | None, name: str, props: dict) -> None:
+        self._events.append(StoredEvent(
+            name=name, props=copy.deepcopy(props), created_at=datetime.now(timezone.utc), user_id=user_id))
+
+    def events(self, user_id: str | None) -> list[StoredEvent]:
+        matched = [e for e in self._events if e.user_id == user_id]
+        return list(reversed(copy.deepcopy(matched)))
 
     def add_feedback(self, user_id: str, feedback: AssistantFeedbackRequest) -> str:
         self._feedback.setdefault(user_id, []).append(feedback.model_copy())
