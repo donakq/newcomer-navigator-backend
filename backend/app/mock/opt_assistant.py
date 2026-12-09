@@ -7,7 +7,7 @@ import uuid
 
 from app.ai import answerer, classifier
 from app.ai.classifier import Classification
-from app.ai.client import LLMUnavailable
+from app.ai.client import LLMUnavailable, log_event
 from app.ai.redact import redact
 from app.mock.opt_demo import source
 from app.opt.content import get_content
@@ -114,6 +114,7 @@ def reply(req: AssistantRequest, profile: Profile | None = None, plan: Plan | No
     try:
         label = classifier.classify(message)
     except LLMUnavailable:
+        log_event("llm_result", step="classify", outcome="fallback", reason="unavailable")
         label = _keyword_label(message)
         keyword_fallback = True
     confidence = min(max(label.confidence, 0.0), 1.0)
@@ -152,10 +153,16 @@ def reply(req: AssistantRequest, profile: Profile | None = None, plan: Plan | No
         try:
             answer = answerer.write(req, message, lang, profile, plan)
         except LLMUnavailable:
+            log_event("llm_result", step="answer", outcome="fallback", reason="unavailable")
             answer = None  # keep the placeholder answers below
         if answer is not None:
-            if not answerer.is_valid(answer, profile, plan):
+            reason = answerer.problem(answer, profile, plan)
+            if reason:
+                log_event("llm_result", step="answer", outcome="fallback", reason=reason, intent=label.intent.value
+                          if label.intent else None)
                 return respond(say(templates.unverifiable), actions=[contact])
+            log_event("llm_result", step="answer", outcome="ok", intent=label.intent.value if label.intent else None,
+                      sources=len(answer.source_ids))
             actions = []
             if answer.suggested_action == "OPEN_TASK" and answer.task_id in content.tasks:
                 actions.append(AssistantAction(kind="OPEN_TASK", label=content.tasks[answer.task_id].title,
